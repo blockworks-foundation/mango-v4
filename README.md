@@ -29,7 +29,13 @@ See DEVELOPING.md and FAQ-DEV.md
 - solana-cli 1.16.7
 - anchor-cli 0.28.0
 - npm 8.1.2
-- node v16.13.1
+- Node.js 20.18 or newer for the TypeScript client
+
+### TypeScript client migration
+
+The next minor client release (0.33.0) requires Node.js 20.18 or newer for Solana Kit.
+The asynchronous Serum and associated token address helpers still accept and
+return web3.js public keys. No program upgrade is required.
 
 ### Deployments
 

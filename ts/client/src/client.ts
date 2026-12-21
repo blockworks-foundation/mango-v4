@@ -93,6 +93,7 @@ import {
   toNative,
   toNativeSellPerBuyTokenPrice,
 } from './utils';
+import { deriveSerum3Index, orderSerum3OpenOrders } from './utils/serum3';
 import {
   LatestBlockhash,
   MangoSignatureStatus,
@@ -1840,9 +1841,9 @@ export class MangoClient {
       serum3MarketExternal.decoded.eventQueue,
     );
     const eq = decodeEventQueue(ai!.data);
-    const orderedAccounts: PublicKey[] = eq
-      .map((e) => e.openOrders)
-      .sort((a, b) => a.toBuffer().swap64().compare(new Uint8Array(b.toBuffer().swap64())));
+    const orderedAccounts = orderSerum3OpenOrders(
+      eq.map((event) => event.openOrders),
+    );
 
     if (orderedAccounts.length == 0) {
       throw new Error(`Event queue is empty!`);
@@ -1903,11 +1904,10 @@ export class MangoClient {
       externalMarketPk.toBase58(),
     )!;
 
-    const marketIndexBuf = Buffer.alloc(2);
-    marketIndexBuf.writeUInt16LE(serum3Market.marketIndex);
-    const [indexReservation] = await PublicKey.findProgramAddress(
-      [Buffer.from('Serum3Index'), group.publicKey.toBuffer(), marketIndexBuf],
+    const indexReservation = await deriveSerum3Index(
       this.program.programId,
+      group.publicKey,
+      serum3Market.marketIndex,
     );
 
     const ix = await this.program.methods

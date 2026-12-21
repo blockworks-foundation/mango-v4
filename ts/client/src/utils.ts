@@ -11,6 +11,7 @@ import {
 import BN from 'bn.js';
 import { Bank } from './accounts/bank';
 import { I80F48 } from './numbers/I80F48';
+import { getProgramDerivedPublicKey } from './utils/pda';
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID } from './utils/spl';
 
 ///
@@ -154,15 +155,14 @@ export async function getAssociatedTokenAddress(
   programId = TOKEN_PROGRAM_ID,
   associatedTokenProgramId = ASSOCIATED_TOKEN_PROGRAM_ID,
 ): Promise<PublicKey> {
-  if (!allowOwnerOffCurve && !PublicKey.isOnCurve(owner.toBuffer()))
+  if (!allowOwnerOffCurve && !PublicKey.isOnCurve(owner.toBytes()))
     throw new Error('TokenOwnerOffCurve!');
 
-  const [address] = await PublicKey.findProgramAddress(
-    [owner.toBuffer(), programId.toBuffer(), mint.toBuffer()],
-    associatedTokenProgramId,
-  );
-
-  return address;
+  return getProgramDerivedPublicKey(associatedTokenProgramId, [
+    owner.toBytes(),
+    programId.toBytes(),
+    mint.toBytes(),
+  ]);
 }
 
 export async function createAssociatedTokenAccountIdempotentInstruction(

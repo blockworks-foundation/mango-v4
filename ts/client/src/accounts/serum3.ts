@@ -6,6 +6,7 @@ import { MangoClient } from '../client';
 import { OPENBOOK_PROGRAM_ID } from '../constants';
 import { MAX_I80F48, ONE_I80F48, ZERO_I80F48 } from '../numbers/I80F48';
 import { As } from '../utils';
+import { getProgramDerivedPublicKey } from '../utils/pda';
 import { TokenIndex } from './bank';
 import { Group } from './group';
 
@@ -66,16 +67,11 @@ export class Serum3Market {
     programId: PublicKey,
     mangoAccount: PublicKey,
   ): Promise<PublicKey> {
-    const [openOrderPublicKey] = await PublicKey.findProgramAddress(
-      [
-        Buffer.from('Serum3OO'),
-        mangoAccount.toBuffer(),
-        this.publicKey.toBuffer(),
-      ],
-      programId,
-    );
-
-    return openOrderPublicKey;
+    return getProgramDerivedPublicKey(programId, [
+      'Serum3OO',
+      mangoAccount.toBytes(),
+      this.publicKey.toBytes(),
+    ]);
   }
 
   public getFeeRates(taker = true): number {
@@ -238,7 +234,7 @@ export async function generateSerum3MarketExternalVaultSignerAddress(
 ): Promise<PublicKey> {
   return await PublicKey.createProgramAddress(
     [
-      serum3Market.serumMarketExternal.toBuffer(),
+      serum3Market.serumMarketExternal.toBytes(),
       serum3MarketExternal.decoded.vaultSignerNonce.toArrayLike(
         Buffer,
         'le',
