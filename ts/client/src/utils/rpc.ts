@@ -47,6 +47,8 @@ export type SendTransactionOpts = Partial<{
   latestBlockhash: Readonly<LatestBlockhash>;
   prioritizationFee: number;
   estimateFee: boolean;
+  /** Simulate before signing to lower the automatic compute limit. Explicit limits take precedence. */
+  estimateComputeUnitLimit: boolean;
   additionalSigners: Keypair[];
   postSendTxCallback: (callbackOpts: TxCallbackOptions) => void;
   postTxConfirmationCallback: (callbackOpts: TxCallbackOptions) => void;
@@ -55,6 +57,34 @@ export type SendTransactionOpts = Partial<{
   alts: AddressLookupTableAccount[];
   multipleConnections: Connection[];
 }>;
+
+// A failed simulation can report partial usage. Keep the original budget in that case.
+async function estimateLimit(
+  connection: Connection,
+  transaction: VersionedTransaction,
+  commitment: Commitment | undefined,
+  maximum: number,
+  fallback: TransactionInstruction,
+): Promise<TransactionInstruction> {
+  const simulation = await connection
+    .simulateTransaction(transaction, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+      commitment,
+    })
+    .catch(() => undefined);
+  const consumed = simulation?.value.unitsConsumed;
+  if (
+    simulation?.value.err !== null ||
+    !consumed ||
+    !Number.isSafeInteger(consumed) ||
+    consumed < 0
+  ) {
+    return fallback;
+  }
+  const units = Math.min(maximum, 1_400_000, Math.ceil((consumed * 11) / 10));
+  return ComputeBudgetProgram.setComputeUnitLimit({ units });
+}
 
 export async function sendTransaction(
   provider: AnchorProvider,
@@ -73,36 +103,44 @@ export async function sendTransaction(
   // https://github.com/solana-labs/solana-web3.js/blob/master/packages/library-legacy/src/programs/compute-budget.ts#L202
   const computeUnitLimitIxFound = ixs.some(
     (ix) =>
-      ix.programId.equals(COMPUTE_BUDGET_PROGRAM_ID) && u8().decode(new Uint8Array(ix.data.subarray(0, 1))) == 2,
+      ix.programId.equals(COMPUTE_BUDGET_PROGRAM_ID) &&
+      u8().decode(new Uint8Array(ix.data.subarray(0, 1))) == 2,
   );
 
+  const compile = (
+    instructions: TransactionInstruction[],
+  ): VersionedTransaction =>
+    new VersionedTransaction(
+      MessageV0.compile({
+        payerKey: payer.publicKey,
+        instructions,
+        recentBlockhash: latestBlockhash.blockhash,
+        addressLookupTableAccounts: alts,
+      }),
+    );
+
+  const price = opts.prioritizationFee
+    ? [createComputeBudgetIx(opts.prioritizationFee)]
+    : [];
   if (!computeUnitLimitIxFound) {
     const totalUserIntendedIxs = ixs.filter(
       (ix) => !ix.programId.equals(COMPUTE_BUDGET_PROGRAM_ID),
     ).length;
     const requestCu = Math.min(totalUserIntendedIxs * 300_000, 1_600_000);
-    ixs = [
-      ComputeBudgetProgram.setComputeUnitLimit({
-        units: requestCu,
-      }),
-      ...ixs,
-    ];
+    let limit = ComputeBudgetProgram.setComputeUnitLimit({ units: requestCu });
+    if (opts.estimateComputeUnitLimit) {
+      limit = await estimateLimit(
+        connection,
+        compile([...price, limit, ...ixs]),
+        opts.preflightCommitment ?? provider.opts.preflightCommitment,
+        requestCu,
+        limit,
+      );
+    }
+    ixs = [limit, ...ixs];
   }
 
-  //
-  // setComputeUnitPrice
-  //
-  if (opts.prioritizationFee) {
-    ixs = [createComputeBudgetIx(opts.prioritizationFee), ...ixs];
-  }
-
-  const message = MessageV0.compile({
-    payerKey: (provider as AnchorProvider).wallet.publicKey,
-    instructions: ixs,
-    recentBlockhash: latestBlockhash.blockhash,
-    addressLookupTableAccounts: alts,
-  });
-  let vtx = new VersionedTransaction(message);
+  let vtx = compile([...price, ...ixs]);
   if (opts?.additionalSigners?.length) {
     vtx.sign([...opts.additionalSigners]);
   }
