@@ -29,4 +29,5 @@ export * from './stats';
 export * from './types';
 export * from './utils';
 export * from './utils/rpc';
+export * from './utils/v1';
 export { Group, MANGO_V4_ID, MangoClient, OracleProvider, StubOracle };
